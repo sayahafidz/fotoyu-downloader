@@ -20,6 +20,8 @@ export interface Photo {
 
 interface FotoyuItem {
   product_id?: string;
+  id?: string;
+  content_id?: string;
   product_type?: string;
   title?: string;
   url?: string;
@@ -140,7 +142,10 @@ export function extractPhotos(rawJson: string): Photo[] {
 
     if (!isAllowedHost(url)) continue;
     const title = typeof item.title === "string" ? item.title.slice(0, 200) : "";
-    const productId = typeof item.product_id === "string" ? item.product_id.slice(0, 200) : "";
+    const productId = typeof item.product_id === "string" ? item.product_id.slice(0, 200)
+      : typeof item.id === "string" ? item.id.slice(0, 200)
+      : typeof item.content_id === "string" ? item.content_id.slice(0, 200)
+      : "";
     const filename = buildFilename(title, productId, url, used);
 
     const res = item.resolution;

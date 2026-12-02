@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { isAllowedHost, sanitizeFilename } from "@/lib/parse";
 import { abuseResponse, rateLimit } from "@/lib/abuse";
+import { getSettings } from "@/lib/settings";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -88,6 +89,7 @@ function streamProxyResponse(upstream: Response, opts?: { downloadFilename?: str
 
 export async function GET(req: Request) {
   try { await rateLimit(req, "proxy", 180); } catch (error) { return abuseResponse(error); }
+  if (!(await getSettings()).proxyEnabled) return NextResponse.json({ error: "Proxy foto sedang dinonaktifkan." }, { status: 503 });
   const { searchParams } = new URL(req.url);
   const target = searchParams.get("url");
   const mode = searchParams.get("mode") || "display";

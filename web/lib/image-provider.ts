@@ -50,7 +50,7 @@ export function decodeImage(data: any): Buffer {
   }
   if (typeof encoded !== "string" || encoded.length > MAX_BYTES * 1.4) {
     console.warn("[image-provider] no inline image", { topLevelKeys: Object.keys(data || {}), messageKeys: Object.keys(message || {}), contentType: typeof message?.content, partTypes: parts.map((part: any) => part.type), finishReason: data?.choices?.[0]?.finish_reason });
-    throw new Error("Model atau router mengembalikan teks, bukan output gambar yang didukung. Periksa model image-capable dan format respons router.");
+    throw new Error("Model AI yang dipilih tidak bisa menghasilkan/mengedit gambar (hanya teks). Ganti ke provider image: Gemini native (mis. gemini-2.5-flash-image) dengan GEMINI_API_KEY Google, atau provider dewatermark.");
   }
   const bytes = Buffer.from(encoded, "base64");
   imageType(bytes);

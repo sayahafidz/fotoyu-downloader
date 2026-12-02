@@ -13,7 +13,7 @@ test("provider decoding accepts image formats, rejects text-only results and fak
   assert.deepEqual(decodeImage({ data: [{ b64_json: encoded }] }), png);
   assert.deepEqual(decodeImage({ choices: [{ message: { images: [{ image_url: { url: `data:image/png;base64,${encoded}` } }] } }] }), png);
   assert.deepEqual(decodeImage({ candidates: [{ content: { parts: [{ inlineData: { data: encoded } }] } }] }), png);
-  assert.throws(() => decodeImage({ choices: [{ message: { content: "Here is a description" } }] }), /image-capable/);
+  assert.throws(() => decodeImage({ choices: [{ message: { content: "Here is a description" } }] }), /tidak bisa menghasilkan\/mengedit gambar/);
   assert.throws(() => imageType(Buffer.from("not an image")), /valid/);
 });
 test("provider responses are bounded even without a Content-Length header", async () => {

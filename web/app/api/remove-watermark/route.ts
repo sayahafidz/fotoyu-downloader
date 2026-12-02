@@ -1,4 +1,6 @@
 import { isAllowedHost } from "@/lib/parse";
+import { getSettings } from "@/lib/settings";
+import { bumpWatermark } from "@/lib/stats";
 import { abuseResponse, checkSameOrigin, rateLimit, reserveWatermark, watermarkQuota } from "@/lib/abuse";
 import { boundedBytes, editWithOpenAI, imageType, providerEndpoint, providerImage } from "@/lib/image-provider";
 import { readJsonBody } from "@/lib/request-body";
@@ -64,6 +66,7 @@ export async function POST(req: Request) {
     await rateLimit(req, "watermark-attempt", 10, 60);
     await rateLimit(req, "watermark-hour", 30, 3600);
   } catch (error) { return abuseResponse(error); }
+  if (!(await getSettings()).watermarkEnabled) return Response.json({ error: "Fitur hapus watermark sedang dinonaktifkan.", fallback: "original" }, { status: 503 });
 
   let body: { imageUrl?: unknown; provider?: unknown };
   try {
@@ -88,6 +91,7 @@ export async function POST(req: Request) {
       : await dewatermarkImage(original.bytes, original.type, signal);
     const type = imageType(output);
     await reservation.finish(true);
+    await bumpWatermark(req);
     const quota = await watermarkQuota(req);
     return new Response(new Uint8Array(output), { headers: {
       "Content-Type": type, "Cache-Control": "private, no-store", "X-AI-Provider": String(provider),

@@ -1,17 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import ModeTabs, { type Mode } from "@/components/ModeTabs";
-import PasteForm from "@/components/PasteForm";
-import TokenForm from "@/components/TokenForm";
+import LoginForm from "@/components/LoginForm";
 import EnhanceForm from "@/components/EnhanceForm";
-import BookmarkletSection from "@/components/BookmarkletSection";
 import PhotoGrid, { type DownloadExecutionOptions } from "@/components/PhotoGrid";
 import ProgressOverlay from "@/components/ProgressOverlay";
 import HelpSection from "@/components/HelpSection";
 import DarkModeToggle from "@/components/DarkModeToggle";
 import AndroidGuideModal from "@/components/AndroidGuideModal";
-import PwaInstallBanner from "@/components/PwaInstallBanner";
 import { ToastContainer, useToast } from "@/components/Toast";
 import {
   downloadAllWithOptions,
@@ -19,24 +15,26 @@ import {
   type DownloadAllProgress,
 } from "@/lib/download";
 import {
-  fetchCartViaToken,
-  loadToken,
-  saveToken,
-  clearToken,
+  addToCart,
+  trackDownloads,
+  fetchCartWithSession,
+  fetchLibraryWithSession,
+  getFotoyuSession,
+  loginFotoyu,
+  logoutFotoyu,
 } from "@/lib/session";
-import { extractPhotos } from "@/lib/parse";
 import type { Photo } from "@/lib/parse";
 
 type Phase = "idle" | "parsing" | "preview" | "zipping" | "error";
 
 export default function HomePage() {
-  const [mode, setMode] = useState<Mode>("bookmarklet");
   const [phase, setPhase] = useState<Phase>("idle");
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState<DownloadAllProgress | null>(null);
-  const [savedToken, setSavedToken] = useState<string | null>(null);
-  const [pendingToken, setPendingToken] = useState<string | null>(null);
+  const [session, setSession] = useState<{ identifier?: string | null } | null>(null);
+  const [source, setSource] = useState<"cart" | "library">("cart");
+  const [view, setView] = useState<"photos" | "prompt">("photos");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [abortController, setAbortController] = useState<AbortController | null>(null);
@@ -60,109 +58,89 @@ export default function HomePage() {
     );
   }, [photos, searchQuery]);
 
-  // Load saved token on mount, and also check URL hash for data passed by
-  // the bookmarklet or Android injector:
-  //   - #cart=<encoded cart JSON>  -> direct cart data fetched same-site
-  //   - #t=<encoded persist:root>  -> token mode (fallback)
-  useEffect(() => {
-    const t = loadToken();
-    setSavedToken(t);
-
-    if (typeof window === "undefined" || !window.location.hash) return;
-    const hash = window.location.hash.slice(1);
-
-    // Direct cart JSON from bookmarklet (seamless mode).
-    const cartMatch = hash.match(/^cart=(.+)$/);
-    if (cartMatch) {
-      try {
-        const decoded = decodeURIComponent(cartMatch[1]);
-        const photos = extractPhotos(decoded);
-        if (photos.length > 0) {
-          setPhotos(photos);
-          setPhase("preview");
-          addToast({ type: "success", message: `Berhasil memuat ${photos.length} foto dari cart fotoyu!` });
-        } else {
-          setError("Cart kosong atau tidak ada foto.");
-          setPhase("error");
-        }
-      } catch (e) {
-        setError(e instanceof Error ? e.message : "Data cart dari bookmarklet tidak valid.");
-        setPhase("error");
-      } finally {
-        window.history.replaceState(null, "", window.location.pathname);
-      }
-      return;
-    }
-
-    // Token hash fallback.
-    const tokenMatch = hash.match(/^t=(.+)$/);
-    if (tokenMatch) {
-      try {
-        const decoded = decodeURIComponent(tokenMatch[1]);
-        if (decoded) {
-          setPendingToken(decoded);
-          setMode("token");
-        }
-      } catch {
-        // ignore malformed hash
-      } finally {
-        window.history.replaceState(null, "", window.location.pathname);
-      }
-    }
+  const applyCartPhotos = useCallback((nextPhotos: Photo[], message: string) => {
+    setPhotos(nextPhotos);
+    setSearchQuery("");
+    setSelectedIds(new Set());
+    setPhase("preview");
+    addToast({ type: "success", message });
   }, [addToast]);
 
-  // Handler for paste JSON mode.
-  const handleProcessJSON = useCallback(async (raw: string) => {
+  const loadPhotos = useCallback(async (nextSource: "cart" | "library") => {
     setPhase("parsing");
     setError(null);
     try {
-      // Local parsing avoids Vercel's request body limit for large cart exports.
-      const parsedPhotos = extractPhotos(raw);
-      if (parsedPhotos.length === 0) {
-      throw new Error("Tidak ada foto di data ini. Periksa response keranjang Fotoyu.");
-      }
-      setPhotos(parsedPhotos);
-      setSearchQuery("");
-      setSelectedIds(new Set());
-      setPhase("preview");
-      addToast({ type: "success", message: `${parsedPhotos.length} foto berhasil diproses.` });
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : "Terjadi kesalahan.";
-      setError(msg);
-      setPhase("error");
-    }
-  }, [addToast]);
-
-  // Handler for token mode.
-  const handleFetchCart = useCallback(async (token: string) => {
-    setPhase("parsing");
-    setError(null);
-    try {
-      const photos = await fetchCartViaToken(token);
+      const photos = nextSource === "cart"
+        ? await fetchCartWithSession()
+        : await fetchLibraryWithSession(1);
       if (photos.length === 0) {
-        throw new Error("Cart kosong atau tidak ada foto.");
+        setPhase("idle");
+        addToast({ type: "success", message: nextSource === "cart" ? "Keranjang masih kosong." : "Belum ada foto di Semua Foto." });
+        return;
       }
-      saveToken(token);
-      setSavedToken(token);
-      setPhotos(photos);
-      setSearchQuery("");
-      setSelectedIds(new Set());
-      setPhase("preview");
-      addToast({ type: "success", message: `${photos.length} foto ditemukan di cart.` });
+      setSource(nextSource);
+      applyCartPhotos(photos, `${photos.length} foto ditemukan.`);
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Terjadi kesalahan.";
-      const status =
-        e instanceof Error && "status" in e
-          ? (e as Error & { status?: number }).status
-          : null;
-      if (status === 401) {
-        clearToken();
-        setSavedToken(null);
+      if (e instanceof Error && "status" in e && (e as Error & { status?: number }).status === 401) {
+        setSession(null);
       }
       setError(msg);
       setPhase("error");
     }
+  }, [applyCartPhotos, addToast]);
+
+  const handleLogin = useCallback(async (identifier: string, password: string) => {
+    setPhase("parsing");
+    setError(null);
+    try {
+      const status = await loginFotoyu(identifier, password);
+      setSession({ identifier: status.identifier ?? null });
+      await loadPhotos("cart");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Login gagal.");
+      setPhase("error");
+    }
+  }, [loadPhotos]);
+
+  const handleAddToCart = useCallback(async (ids: string[]) => {
+    setError(null);
+    try {
+      await addToCart(ids);
+      addToast({ type: "success", message: `${ids.length} foto masuk ke cart.` });
+      await loadPhotos("cart");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Gagal menambahkan ke cart.");
+      setPhase("error");
+    }
+  }, [addToast, loadPhotos]);
+
+  const handleLogout = useCallback(async () => {
+    try {
+      await logoutFotoyu();
+    } catch {
+      // Sesi lokal tetap dibersihkan walau server tidak menjawab.
+    }
+    setSession(null);
+    setPhotos([]);
+    setSelectedIds(new Set());
+    setSearchQuery("");
+    setError(null);
+    setPhase("idle");
+    addToast({ type: "success", message: "Berhasil keluar dari sesi Fotoyu." });
   }, [addToast]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const status = await getFotoyuSession();
+      if (cancelled || !status.authenticated) return;
+      setSession({ identifier: status.identifier });
+      await loadPhotos("cart");
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Unified batch download handler supporting both Direct Sequential and ZIP formats
   const handleDownloadAll = useCallback(
@@ -229,6 +207,7 @@ export default function HomePage() {
         setPhase("preview");
         setProgress(null);
         if (res.failed === 0) setSelectedIds(new Set());
+        if (res.succeeded > 0) void trackDownloads(res.succeeded);
 
         if (res.failed > 0) {
           addToast({
@@ -268,14 +247,12 @@ export default function HomePage() {
   }, [abortController]);
 
   const handleReset = useCallback(() => {
-    setPhotos([]);
     setError(null);
     setProgress(null);
     setSearchQuery("");
     setSelectedIds(new Set());
-    setPhase("idle");
-    requestAnimationFrame(() => importHeading.current?.focus());
-  }, []);
+    void loadPhotos(source);
+  }, [loadPhotos, source]);
 
   const zipping = phase === "zipping";
 
@@ -298,102 +275,75 @@ export default function HomePage() {
 
       {/* Main Body */}
       <section id="app-content" className="mx-auto max-w-6xl px-4 sm:px-6 py-6 sm:py-8 space-y-5">
-        {(phase === "preview" || zipping) && (
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <button
-              type="button"
-              onClick={handleReset}
-              disabled={zipping}
-              className="btn-quiet"
-            >
-              <BackIcon />
-              Muat foto lain
-            </button>
-            <h1 ref={galleryHeading} tabIndex={-1} className="text-2xl font-semibold tracking-tight">Foto kamu</h1>
+        <div className="mx-auto flex max-w-6xl justify-center">
+          <div className="segmented" role="group" aria-label="Mode halaman">
+            <button type="button" aria-pressed={view === "photos"} onClick={() => setView("photos")}>Foto saya</button>
+            <button type="button" aria-pressed={view === "prompt"} onClick={() => setView("prompt")}>Prompt editor</button>
           </div>
-        )}
+        </div>
 
-        {(phase === "idle" || phase === "parsing" || phase === "error") && (
+        {view === "prompt" && <EnhanceForm />}
+
+        {view === "photos" && !session && (
           <div className="import-flow space-y-6">
             <div className="import-intro">
-              <h1 ref={importHeading} tabIndex={-1}>Foto kamu.<br /><span>Simpan di sini.</span></h1>
-              <p className="mt-2 text-base text-slate-600 dark:text-slate-400">Muat keranjang Fotoyu, pilih foto, lalu unduh ke perangkat.</p>
+              <h1 ref={importHeading} tabIndex={-1}>Login dulu.<br /><span>Foto kamu menunggu.</span></h1>
+              <p className="mt-2 text-base text-slate-600 dark:text-slate-400">Masuk dengan akun Fotoyu untuk memuat semua foto di keranjangmu.</p>
             </div>
-            {savedToken && <div className="saved-session">
-              <div><p className="font-semibold">Login tersimpan</p><p className="text-sm text-slate-600 dark:text-slate-400">Muat keranjang tanpa menempelkan token lagi.</p></div>
-              <div className="flex flex-wrap gap-2">
-                <button type="button" className="btn-primary" disabled={phase === "parsing"} onClick={() => handleFetchCart(savedToken)}>Muat keranjang</button>
-                <button type="button" className="btn-quiet" disabled={phase === "parsing"} onClick={() => { clearToken(); setSavedToken(null); }}>Hapus login</button>
-              </div>
-            </div>}
-            <ModeTabs
-              mode={mode}
-              onChange={(nextMode) => { if (phase === "parsing") return; setMode(nextMode); setError(null); setPhase("idle"); }}
-              onOpenAndroidGuide={() => setIsAndroidGuideOpen(true)}
-            />
-
-            {mode === "bookmarklet" ? (
-              <BookmarkletSection
-                onTokenReceived={(token) => {
-                  setPendingToken(token);
-                  setMode("token");
-                }}
-                onOpenAndroidGuide={() => setIsAndroidGuideOpen(true)}
-              />
-            ) : mode === "token" ? (
-              <TokenForm
-                onFetchCart={handleFetchCart}
-                loading={phase === "parsing"}
-                pendingToken={pendingToken}
-                onPendingTokenConsumed={() => setPendingToken(null)}
-              />
-            ) : mode === "paste" ? (
-              <PasteForm
-                onProcess={handleProcessJSON}
-                loading={phase === "parsing"}
-              />
-            ) : (
-              <EnhanceForm />
-            )}
-
-            {phase === "error" && error && (
-              <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 dark:border-red-900/50 dark:bg-red-950/40">
-                <div className="flex items-start gap-3">
-                  <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-red-100 text-red-600 dark:bg-red-900 dark:text-red-400 font-bold text-xs">
-                    ✕
-                  </span>
-                  <div className="flex-1">
-                    <p className="text-xs sm:text-sm font-semibold text-red-800 dark:text-red-300">{error}</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleReset}
-                    className="shrink-0 text-xs font-bold text-red-600 hover:text-red-800 dark:text-red-400 dark:hover:text-red-200 underline"
-                  >
-                    Coba lagi
-                  </button>
-                </div>
-              </div>
-            )}
-
-            <HelpSection
-              mode={mode}
-              onOpenAndroidGuide={() => setIsAndroidGuideOpen(true)}
-            />
+            <LoginForm onLogin={(identifier, password) => void handleLogin(identifier, password)} loading={phase === "parsing"} />
+            {phase === "error" && error && <ErrorBanner message={error} onRetry={() => { setError(null); setPhase("idle"); }} />}
+            <HelpSection onOpenAndroidGuide={() => setIsAndroidGuideOpen(true)} />
           </div>
         )}
 
-         {(phase === "preview" || zipping) && photos.length > 0 && (
-          <PhotoGrid
-            photos={filteredPhotos}
-            allPhotos={photos}
-            onDownloadAll={handleDownloadAll}
-            zipping={zipping}
-            searchQuery={searchQuery}
-            onSearchChange={setSearchQuery}
-            selectedIds={selectedIds}
-            onSelectedChange={setSelectedIds}
-          />
+        {view === "photos" && session && (
+          <div className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <button type="button" onClick={handleReset} disabled={zipping} className="btn-quiet">
+                <BackIcon />
+                Muat ulang
+              </button>
+              <h1 ref={galleryHeading} tabIndex={-1} className="text-2xl font-semibold tracking-tight">Foto kamu</h1>
+              <button type="button" onClick={() => void handleLogout()} disabled={zipping} className="btn-quiet">Keluar</button>
+            </div>
+
+            <p className="text-sm text-slate-600 dark:text-slate-400">
+              {session.identifier ? `Masuk sebagai ${session.identifier}.` : "Sesi login aktif."}
+            </p>
+
+            <div className="segmented" role="group" aria-label="Sumber foto">
+              <button type="button" aria-pressed={source === "cart"} disabled={phase === "parsing"} onClick={() => void loadPhotos("cart")}>Keranjang</button>
+              <button type="button" aria-pressed={source === "library"} disabled={phase === "parsing"} onClick={() => void loadPhotos("library")}>Semua foto</button>
+            </div>
+
+            {phase === "parsing" && (
+              <p role="status" className="text-sm text-slate-600 dark:text-slate-400">{source === "cart" ? "Memuat keranjang Fotoyu..." : "Memuat semua foto..."}</p>
+            )}
+
+            {phase === "idle" && (
+              <div className="themed-tool p-6 text-center space-y-3">
+                <p className="font-semibold">{source === "cart" ? "Keranjang masih kosong." : "Belum ada foto di Semua Foto."}</p>
+                <p className="text-sm text-slate-600 dark:text-slate-400">{source === "cart" ? "Tambahkan foto ke keranjang di Fotoyu, lalu muat ulang." : "Foto yang kamu buat akan muncul di sini."}</p>
+                <button type="button" className="btn-primary" onClick={handleReset}>Muat ulang</button>
+              </div>
+            )}
+
+            {phase === "error" && error && <ErrorBanner message={error} onRetry={handleReset} />}
+
+            {(phase === "preview" || zipping) && photos.length > 0 && (
+              <PhotoGrid
+                photos={filteredPhotos}
+                allPhotos={photos}
+                onDownloadAll={handleDownloadAll}
+                zipping={zipping}
+                searchQuery={searchQuery}
+                onSearchChange={setSearchQuery}
+                selectedIds={selectedIds}
+                onSelectedChange={setSelectedIds}
+                onAddToCart={source === "library" ? handleAddToCart : undefined}
+              />
+            )}
+          </div>
         )}
       </section>
 
@@ -419,12 +369,25 @@ export default function HomePage() {
         onClose={() => setIsAndroidGuideOpen(false)}
       />
 
-      {/* PWA Home Screen Install Banner for Android */}
-      <PwaInstallBanner hidden={photos.length > 0 || isAndroidGuideOpen} />
-
       {/* Toast Notification Container */}
       <ToastContainer toasts={toasts} onRemove={removeToast} />
     </main>
+  );
+}
+
+function ErrorBanner({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 dark:border-red-900/50 dark:bg-red-950/40">
+      <div className="flex items-start gap-3">
+        <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-red-100 text-red-600 dark:bg-red-900 dark:text-red-400 font-bold text-xs">!</span>
+        <div className="flex-1">
+          <p className="text-xs sm:text-sm font-semibold text-red-800 dark:text-red-300">{message}</p>
+        </div>
+        <button type="button" onClick={onRetry} className="shrink-0 text-xs font-bold text-red-600 hover:text-red-800 dark:text-red-400 dark:hover:text-red-200 underline">
+          Coba lagi
+        </button>
+      </div>
+    </div>
   );
 }
 

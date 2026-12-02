@@ -26,9 +26,10 @@ interface PhotoGridProps {
   onSearchChange: (q: string) => void;
   selectedIds: Set<string>;
   onSelectedChange: (ids: Set<string>) => void;
+  onAddToCart?: (ids: string[]) => void;
 }
 
-export default function PhotoGrid({ photos, allPhotos, onDownloadAll, zipping, searchQuery, onSearchChange, selectedIds, onSelectedChange }: PhotoGridProps) {
+export default function PhotoGrid({ photos, allPhotos, onDownloadAll, zipping, searchQuery, onSearchChange, selectedIds, onSelectedChange, onAddToCart }: PhotoGridProps) {
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [watermarkSettings, setWatermarkSettings] = useState(DEFAULT_WATERMARK_SETTINGS);
   const [downloadMode, setDownloadMode] = useState<DownloadMode>("zip");
@@ -113,7 +114,7 @@ export default function PhotoGrid({ photos, allPhotos, onDownloadAll, zipping, s
           </div>
         </section>
       </div>
-      {displayedPhotos.length ? <div className={viewLayout === "grid" ? "grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5" : "space-y-2"}>
+      {displayedPhotos.length ? <div className={viewLayout === "grid" ? "grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 sm:gap-4" : "space-y-2"}>
         {displayedPhotos.map((photo, index) => <PhotoCard key={photo.id} photo={photo} index={index} isSelected={selectedIds.has(photo.id)} onToggleSelect={() => toggleSelect(photo.id)} onImageClick={() => setLightboxIndex(index)} viewMode={viewLayout} />)}
       </div> : <div className="empty-results">
         <h2 className="text-lg font-semibold">Tidak ada foto yang cocok</h2>
@@ -131,6 +132,11 @@ export default function PhotoGrid({ photos, allPhotos, onDownloadAll, zipping, s
               </select>
             </label>
           </div>
+          {onAddToCart && selectedPhotos.length > 0 && (
+            <button type="button" className="btn-secondary w-full" disabled={zipping} onClick={() => onAddToCart(selectedPhotos.map((photo) => photo.product_id || photo.id).filter(Boolean))}>
+              Masukkan {selectedPhotos.length} foto ke cart
+            </button>
+          )}
           <button type="button" className="btn-primary w-full" disabled={zipping || countToDownload === 0} onClick={() => onDownloadAll({ watermarkSettings, downloadMode, autoEnhance, folderByCreator, photoIds: (selectedPhotos.length ? selectedPhotos : displayedPhotos).map((photo) => photo.id) })}>
             {zipping ? "Mengunduh…" : `Unduh ${countToDownload} foto${downloadMode === "zip" ? " sebagai ZIP" : ""}`}
           </button>
