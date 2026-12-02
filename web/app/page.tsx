@@ -8,6 +8,7 @@ import ProgressOverlay from "@/components/ProgressOverlay";
 import HelpSection from "@/components/HelpSection";
 import DarkModeToggle from "@/components/DarkModeToggle";
 import AndroidGuideModal from "@/components/AndroidGuideModal";
+import CartGuideModal from "@/components/CartGuideModal";
 import { ToastContainer, useToast } from "@/components/Toast";
 import {
   downloadAllWithOptions,
@@ -39,6 +40,7 @@ export default function HomePage() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [abortController, setAbortController] = useState<AbortController | null>(null);
   const [isAndroidGuideOpen, setIsAndroidGuideOpen] = useState(false);
+  const [isCartGuideOpen, setIsCartGuideOpen] = useState(false);
   const { toasts, addToast, removeToast } = useToast();
   const galleryHeading = useRef<HTMLHeadingElement>(null);
   const importHeading = useRef<HTMLHeadingElement>(null);
@@ -289,6 +291,9 @@ export default function HomePage() {
             <div className="import-intro">
               <h1 ref={importHeading} tabIndex={-1}>Login dulu.<br /><span>Foto kamu menunggu.</span></h1>
               <p className="mt-2 text-base text-slate-600 dark:text-slate-400">Masuk dengan akun Fotoyu untuk memuat semua foto di keranjangmu.</p>
+              <button type="button" onClick={() => setIsCartGuideOpen(true)} className="btn-secondary mt-5">
+                📖 Cara menampilkan foto dari aplikasi FOTOYU
+              </button>
             </div>
             <LoginForm onLogin={(identifier, password) => void handleLogin(identifier, password)} loading={phase === "parsing"} />
             {phase === "error" && error && <ErrorBanner message={error} onRetry={() => { setError(null); setPhase("idle"); }} />}
@@ -311,9 +316,14 @@ export default function HomePage() {
               {session.identifier ? `Masuk sebagai ${session.identifier}.` : "Sesi login aktif."}
             </p>
 
-            <div className="segmented" role="group" aria-label="Sumber foto">
-              <button type="button" aria-pressed={source === "cart"} disabled={phase === "parsing"} onClick={() => void loadPhotos("cart")}>Keranjang</button>
-              <button type="button" aria-pressed={source === "library"} disabled={phase === "parsing"} onClick={() => void loadPhotos("library")}>Semua foto</button>
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="segmented" role="group" aria-label="Sumber foto">
+                <button type="button" aria-pressed={source === "cart"} disabled={phase === "parsing"} onClick={() => void loadPhotos("cart")}>Keranjang</button>
+                <button type="button" aria-pressed={source === "library"} disabled={phase === "parsing"} onClick={() => void loadPhotos("library")}>Semua foto</button>
+              </div>
+              {source === "cart" && (
+                <button type="button" onClick={() => setIsCartGuideOpen(true)} className="btn-quiet">📖 Panduan keranjang</button>
+              )}
             </div>
 
             {phase === "parsing" && (
@@ -324,7 +334,12 @@ export default function HomePage() {
               <div className="themed-tool p-6 text-center space-y-3">
                 <p className="font-semibold">{source === "cart" ? "Keranjang masih kosong." : "Belum ada foto di Semua Foto."}</p>
                 <p className="text-sm text-slate-600 dark:text-slate-400">{source === "cart" ? "Tambahkan foto ke keranjang di Fotoyu, lalu muat ulang." : "Foto yang kamu buat akan muncul di sini."}</p>
-                <button type="button" className="btn-primary" onClick={handleReset}>Muat ulang</button>
+                <div className="flex items-center justify-center gap-2">
+                  <button type="button" className="btn-primary" onClick={handleReset}>Muat ulang</button>
+                  {source === "cart" && (
+                    <button type="button" className="btn-secondary" onClick={() => setIsCartGuideOpen(true)}>Lihat panduan</button>
+                  )}
+                </div>
               </div>
             )}
 
@@ -367,6 +382,12 @@ export default function HomePage() {
       <AndroidGuideModal
         isOpen={isAndroidGuideOpen}
         onClose={() => setIsAndroidGuideOpen(false)}
+      />
+
+      {/* FOTOYU cart how-to guide modal */}
+      <CartGuideModal
+        isOpen={isCartGuideOpen}
+        onClose={() => setIsCartGuideOpen(false)}
       />
 
       {/* Toast Notification Container */}
